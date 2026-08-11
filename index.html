@@ -1,0 +1,260 @@
+<!DOCTYPE html><html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Full Screen Recorder</title>
+  <style>
+    :root {
+      --bg: #0b1220;
+      --card: #0f172a;
+      --muted: #94a3b8;
+      --text: #e2e8f0;
+      --accent: #3b82f6;
+      --accent-2: #60a5fa;
+      --danger: #ef4444;
+      --success: #22c55e;
+      --radius: 16px;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; padding: 24px; font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Ubuntu, Cantarell, Noto Sans, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+      background: radial-gradient(1200px 600px at 10% -10%, rgba(59,130,246,.15), transparent 60%),
+                  radial-gradient(1000px 800px at 110% 10%, rgba(99,102,241,.12), transparent 60%),
+                  var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+    }
+    .container {
+      max-width: 980px; margin: 0 auto; display: grid; gap: 16px;
+    }
+    header { display: flex; justify-content: space-between; align-items: center; }
+    h1 { font-weight: 800; letter-spacing: .2px; margin: 0; }
+    .card {
+      background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+      border: 1px solid rgba(148,163,184,0.16);
+      border-radius: var(--radius);
+      padding: 16px;
+      backdrop-filter: blur(8px);
+      box-shadow: 0 10px 30px rgba(0,0,0,.3);
+    }
+    .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+    button, .btn {
+      appearance: none; border: none; cursor: pointer;
+      background: linear-gradient(180deg, var(--accent), var(--accent-2));
+      color: white; padding: 12px 16px; border-radius: 12px; font-weight: 700;
+      transition: transform .05s ease, box-shadow .2s ease, filter .2s ease;
+      box-shadow: 0 8px 20px rgba(59,130,246,.35);
+    }
+    button:hover { filter: brightness(1.05); }
+    button:active { transform: translateY(1px); }
+    button.secondary { background: #1f2937; color: var(--text); box-shadow: none; border: 1px solid rgba(148,163,184,0.2); }
+    button.danger { background: linear-gradient(180deg, #ef4444, #f43f5e); box-shadow: 0 8px 20px rgba(244,63,94,.35); }
+    button.success { background: linear-gradient(180deg, #22c55e, #16a34a); box-shadow: 0 8px 20px rgba(34,197,94,.35); }
+    label { color: var(--muted); font-size: .95rem; display: inline-flex; gap: 8px; align-items: center; }
+    input[type="checkbox"], input[type="text"] { accent-color: var(--accent); }
+    #status { color: var(--muted); min-height: 24px; }
+    video { width: 100%; border-radius: 14px; border: 1px solid rgba(148,163,184,0.2); background: #000; }
+    .pill { font-size: .8rem; padding: 6px 10px; background: #0b1220; border: 1px dashed rgba(148,163,184,0.25); border-radius: 999px; color: var(--muted); }
+    .grid { display: grid; grid-template-columns: 1fr; gap: 16px; }
+    @media (min-width: 900px) {
+      .grid { grid-template-columns: 1fr 1fr; }
+    }
+    footer { color: var(--muted); font-size: .9rem; text-align: center; padding: 12px; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>Full Screen Recorder</h1>
+      <span class="pill" id="recState">Idle</span>
+    </header><div class="grid">
+  <section class="card">
+    <h2 style="margin-top:0">Controls</h2>
+    <div class="row" style="margin-bottom:10px">
+      <button id="btnFullscreen" class="secondary" title="Make this page full screen">Enter Fullscreen</button>
+      <button id="btnStart">Start Recording</button>
+      <button id="btnStop" class="danger" disabled>Stop</button>
+      <a id="downloadLink" class="btn success hidden" download>Download Clip</a>
+    </div>
+    <div class="row">
+      <label><input type="checkbox" id="includeMic" /> Include Microphone</label>
+      <label><input type="checkbox" id="shareSystemAudio" checked /> Ask to Share System Audio</label>
+    </div>
+    <div class="row" style="margin-top:10px">
+      <label>Filename (optional): <input type="text" id="fileBase" placeholder="recording" /></label>
+    </div>
+    <p id="status">Grant permission when prompted. Browsers require a user action to start screen capture.</p>
+  </section>
+
+  <section class="card">
+    <h2 style="margin-top:0">Preview</h2>
+    <video id="preview" playsinline muted></video>
+  </section>
+</div>
+
+<section class="card">
+  <h2 style="margin-top:0">Notes</h2>
+  <ul>
+    <li>You'll be asked to choose a screen/window/tab. Tick "Share system audio" if your browser shows it and you want to capture it.</li>
+    <li>Most browsers save recordings as <code>.webm</code>. Convert to <code>.mp4</code> later if needed (e.g., with FFmpeg).</li>
+    <li>To save directly to your server (web root), place a <code>save.php</code> endpoint there. This page will POST the clip to <code>/save.php</code> after you stop recording.</li>
+  </ul>
+</section>
+
+<footer>Built with <code>getDisplayMedia</code> + <code>MediaRecorder</code>. Works in modern Chromium/Firefox.</footer>
+
+  </div>  <script>
+    const btnStart = document.getElementById('btnStart');
+    const btnStop = document.getElementById('btnStop');
+    const btnFullscreen = document.getElementById('btnFullscreen');
+    const preview = document.getElementById('preview');
+    const statusEl = document.getElementById('status');
+    const link = document.getElementById('downloadLink');
+    const statePill = document.getElementById('recState');
+    const includeMic = document.getElementById('includeMic');
+    const shareSystemAudio = document.getElementById('shareSystemAudio');
+    const fileBase = document.getElementById('fileBase');
+
+    let displayStream = null;
+    let micStream = null;
+    let mixedStream = null;
+    let recorder = null;
+    let chunks = [];
+
+    function setState(text) {
+      statePill.textContent = text;
+      statusEl.textContent = text;
+    }
+
+    btnFullscreen.addEventListener('click', async () => {
+      try {
+        if (!document.fullscreenElement) {
+          await document.documentElement.requestFullscreen();
+          btnFullscreen.textContent = 'Exit Fullscreen';
+        } else {
+          await document.exitFullscreen();
+          btnFullscreen.textContent = 'Enter Fullscreen';
+        }
+      } catch (e) { console.error(e); }
+    });
+
+    btnStart.addEventListener('click', async () => {
+      try {
+        link.classList.add('hidden');
+        chunks = [];
+        setState('Requesting screen...');
+
+        displayStream = await navigator.mediaDevices.getDisplayMedia({
+          video: {
+            displaySurface: 'monitor',
+            logicalSurface: true,
+            cursor: 'always'
+          },
+          audio: shareSystemAudio.checked
+        });
+
+        if (includeMic.checked) {
+          micStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        }
+
+        // If mic is requested, mix display audio + mic using AudioContext
+        let streamToRecord = displayStream;
+        if (includeMic.checked) {
+          const ctx = new (window.AudioContext || window.webkitAudioContext)();
+          const dest = ctx.createMediaStreamDestination();
+
+          // Mix display audio track(s)
+          if (displayStream.getAudioTracks().length) {
+            const sysSrc = ctx.createMediaStreamSource(displayStream);
+            sysSrc.connect(dest);
+          }
+          // Mix mic
+          if (micStream && micStream.getAudioTracks().length) {
+            const micSrc = ctx.createMediaStreamSource(micStream);
+            micSrc.connect(dest);
+          }
+
+          // Build a new MediaStream with display video + mixed audio
+          const tracks = [ ...displayStream.getVideoTracks(), ...dest.stream.getAudioTracks() ];
+          mixedStream = new MediaStream(tracks);
+          streamToRecord = mixedStream;
+        }
+
+        preview.srcObject = displayStream;
+        await preview.play();
+
+        const mimeTypes = [
+          'video/webm;codecs=vp9,opus',
+          'video/webm;codecs=vp8,opus',
+          'video/webm',
+          'video/mp4' // rarely supported by MediaRecorder
+        ];
+        let selectedType = '';
+        for (const t of mimeTypes) {
+          if (MediaRecorder.isTypeSupported(t)) { selectedType = t; break; }
+        }
+
+        recorder = new MediaRecorder(streamToRecord, selectedType ? { mimeType: selectedType, videoBitsPerSecond: 6000000 } : { videoBitsPerSecond: 6000000 });
+        recorder.ondataavailable = (e) => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+        recorder.onstart = () => { setState('Recording…'); btnStart.disabled = true; btnStop.disabled = false; };
+        recorder.onerror = (e) => { console.error(e); setState('Recorder error: ' + e.message); };
+        recorder.onstop = async () => {
+          setState('Finalizing clip…');
+          btnStart.disabled = false; btnStop.disabled = true;
+
+          const blob = new Blob(chunks, { type: selectedType || 'video/webm' });
+          const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+          const base = (fileBase.value || 'recording');
+          const ext = (selectedType.includes('mp4') ? 'mp4' : 'webm');
+          const filename = `${base}-${stamp}.${ext}`;
+
+          // Offer download
+          const url = URL.createObjectURL(blob);
+          link.href = url; link.download = filename; link.classList.remove('hidden');
+
+          // Try to upload to server root via /save.php (optional)
+          try {
+            const form = new FormData();
+            form.append('file', blob, filename);
+            const resp = await fetch('/save.php', { method: 'POST', body: form });
+            if (resp.ok) {
+              const msg = await resp.text();
+              setState(`Saved to server: ${msg || filename}`);
+            } else {
+              setState('Download ready. (Server upload unavailable: ' + resp.status + ')');
+            }
+          } catch (err) {
+            console.warn('Upload failed:', err);
+            setState('Download ready. (Server upload failed)');
+          }
+
+          // Clean up streams
+          [displayStream, micStream, mixedStream].forEach(str => {
+            if (str) str.getTracks().forEach(tr => tr.stop());
+          });
+        };
+
+        recorder.start(250); // collect data in chunks
+      } catch (err) {
+        console.error(err);
+        setState('Permission denied or unsupported: ' + err.message);
+      }
+    });
+
+    btnStop.addEventListener('click', () => {
+      try {
+        if (recorder && recorder.state !== 'inactive') {
+          recorder.stop();
+        }
+      } catch (e) { console.error(e); }
+    });
+
+    // Stop recording if the user stops screen sharing from the browser UI
+    navigator.mediaDevices.addEventListener?.('devicechange', () => {
+      if (displayStream && displayStream.getVideoTracks().every(t => t.readyState === 'ended')) {
+        try { recorder?.stop(); } catch {}
+      }
+    });
+  </script></body>
+</html>
